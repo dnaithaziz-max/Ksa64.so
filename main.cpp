@@ -2,7 +2,6 @@
 #include <EGL/egl.h>
 #include <GLES2/gl2.h>
 #include <dlfcn.h>
-#include <time.h>
 
 MYMOD(net.custom.slowmohud, SlowMoHUD, 2.0, Custom)
 
@@ -13,13 +12,7 @@ bool* m_CodePause = nullptr;
 bool gSlowMo = false;
 int gScreenW = 0;
 int gScreenH = 0;
-long long gLastTapMs = 0;
-
-long long NowMs() {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (long long)ts.tv_sec * 1000LL + (ts.tv_nsec / 1000000LL);
-}
+int gCooldownFrames = 0;
 
 bool IsGamePaused() {
     if (m_UserPause && *m_UserPause) return true;
@@ -89,11 +82,9 @@ void DrawHudButton() {
     float ig = gSlowMo ? 0.84f : 0.92f;
     float ib = gSlowMo ? 0.25f : 0.96f;
 
-    // Top & bottom hourglass caps
     FillBox(ix, iy, iconW, capH, ir, ig, ib, 1.0f);
     FillBox(ix, iy + iconH - capH, iconW, capH, ir, ig, ib, 1.0f);
 
-    // Upper & lower glass chambers + narrow center neck
     int midH = iconH - (capH * 2);
     int bodyInset = (iconW / 6 > 1) ? (iconW / 6) : 1;
     int neckInset = (iconW / 3 > 2) ? (iconW / 3) : 2;
@@ -115,14 +106,11 @@ DECL_HOOKv(AND_TouchEvent, int type, int num, int x, int y) {
         GetButtonBounds(left, top, w, h);
         int pad = 18;
         if (x >= (left - pad) && x <= (left + w + pad) && y >= (top - pad) && y <= (top + h + pad)) {
-            if (type == 0 || type == 2) {
-                long long now = NowMs();
-                if (now - gLastTapMs > 250) {
-                    gLastTapMs = now;
-                    gSlowMo = !gSlowMo;
-                    if (ms_fTimeScale) {
-                        *ms_fTimeScale = gSlowMo ? 0.35f : 1.0f;
-                    }
+            if ((type == 0 || type == 2) && gCooldownFrames == 0) {
+                gCooldownFrames = 12;
+                gSlowMo = !gSlowMo;
+                if (ms_fTimeScale) {
+                    *ms_fTimeScale = gSlowMo ? 0.35f : 1.0f;
                 }
             }
             return;
@@ -132,6 +120,9 @@ DECL_HOOKv(AND_TouchEvent, int type, int num, int x, int y) {
 }
 
 DECL_HOOK(EGLBoolean, My_eglSwapBuffers, EGLDisplay dpy, EGLSurface surface) {
+    if (gCooldownFrames > 0) {
+        gCooldownFrames--;
+    }
     if (dpy != EGL_NO_DISPLAY && surface != EGL_NO_SURFACE) {
         eglQuerySurface(dpy, surface, EGL_WIDTH, &gScreenW);
         eglQuerySurface(dpy, surface, EGL_HEIGHT, &gScreenH);
